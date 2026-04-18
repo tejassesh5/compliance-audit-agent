@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-scan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Scan sample Docker Compose
+        run: python main.py tests/sample_k8s_deployment.yaml --no-ai
+
+      - name: Scan sample Terraform
+        run: python main.py tests/sample_vulnerable.tf --no-ai
+
+      - name: Import check
+        run: python -c "import scanner, reporter, ai_assessor; print('All imports OK')"
