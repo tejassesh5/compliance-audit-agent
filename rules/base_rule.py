@@ -21,6 +21,8 @@ class Finding:
     description: str
     evidence: str
     recommendation: str
+    nist_csf: list[str] = field(default_factory=list)
+    iso_27001: list[str] = field(default_factory=list)
     ai_verdict: str = ""
 
 
@@ -34,4 +36,5 @@ class Rule:
     description: str
     recommendation: str
     check: Callable[[dict], str | None]
-    # check() returns evidence string if violation found, None if clean
+    nist_csf: list[str] = field(default_factory=list)
+    iso_27001: list[str] = field(default_factory=list)
