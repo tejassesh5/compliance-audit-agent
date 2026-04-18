@@ -6,8 +6,9 @@ from rich import box
 
 import scanner
 import reporter
+import html_reporter
 from ai_assessor import assess_findings
-from rules.base_rule import Severity
+from rules.base_rule import Severity, Finding
 
 app = typer.Typer(help="AI-powered compliance auditing agent")
 console = Console()
@@ -25,9 +26,10 @@ SEVERITY_COLORS = {
 def scan(
     path: str = typer.Argument(..., help="Config file or directory to audit"),
     framework: str = typer.Option("cis", "--framework", "-f", help="Framework: cis, all"),
-    output: str = typer.Option("table", "--output", "-o", help="Output: table, markdown, json, csv"),
+    output: str = typer.Option("table", "--output", "-o", help="Output: table, markdown, json, csv, html"),
     outfile: str = typer.Option("", "--outfile", help="Save report to file"),
     no_ai: bool = typer.Option(False, "--no-ai", help="Skip Gemini AI assessment"),
+    diff: str = typer.Option("", "--diff", help="Compare against a second file (show new/fixed findings)"),
 ):
     """Scan a config file for compliance violations."""
     target = Path(path)
@@ -35,7 +37,8 @@ def scan(
         console.print(f"[red]Error:[/red] File not found: {path}")
         raise typer.Exit(1)
 
-    files = list(target.rglob("*.yml")) + list(target.rglob("*.yaml")) + list(target.rglob("*.json")) \
+    files = list(target.rglob("*.yml")) + list(target.rglob("*.yaml")) + \
+            list(target.rglob("*.json")) + list(target.rglob("*.tf")) \
         if target.is_dir() else [target]
 
     all_findings = []
@@ -43,8 +46,29 @@ def scan(
         console.print(f"[dim]Scanning:[/dim] {f}")
         all_findings.extend(scanner.scan(str(f), framework))
 
+    # diff mode: compare baseline vs current
+    if diff:
+        diff_path = Path(diff)
+        if not diff_path.exists():
+            console.print(f"[red]Error:[/red] Diff file not found: {diff}")
+            raise typer.Exit(1)
+        baseline = scanner.scan(str(diff_path), framework)
+        baseline_ids = {(f.rule_id, f.evidence) for f in baseline}
+        current_ids = {(f.rule_id, f.evidence) for f in all_findings}
+        new_findings = [f for f in all_findings if (f.rule_id, f.evidence) not in baseline_ids]
+        fixed_ids = baseline_ids - current_ids
+        console.print(f"\n[bold]Diff:[/bold] {len(new_findings)} new findings, {len(fixed_ids)} fixed\n")
+        if new_findings:
+            console.print("[bold red]NEW violations:[/bold red]")
+            _print_table(new_findings, "")
+        else:
+            console.print("[bold green]No new violations introduced.[/bold green]")
+        if fixed_ids:
+            console.print(f"\n[bold green]Fixed:[/bold green] {len(fixed_ids)} violation(s) resolved")
+        raise typer.Exit(0)
+
     if not all_findings:
-        console.print("[bold green]✓ No violations found.[/bold green]")
+        console.print("[bold green]No violations found.[/bold green]")
         raise typer.Exit(0)
 
     ai_summary = ""
@@ -61,6 +85,8 @@ def scan(
             content = reporter.to_json(all_findings, path, ai_summary)
         elif output == "csv":
             content = reporter.to_csv(all_findings)
+        elif output == "html":
+            content = html_reporter.to_html(all_findings, path, ai_summary)
         else:
             console.print(f"[red]Unknown output format:[/red] {output}")
             raise typer.Exit(1)
